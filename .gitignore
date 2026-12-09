@@ -1,0 +1,10 @@
+# Apple downloads used as research input. Not redistributable (the .dmg files) or
+# available from Apple directly (the sample-code zips), so they stay out of the repo.
+*.dmg
+*.zip
+
+# local tooling
+.playwright-mcp/
+node_modules/
+.DS_Store
+Thumbs.db

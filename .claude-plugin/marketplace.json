@@ -1,0 +1,14 @@
+{
+  "name": "apple-icon-skill",
+  "description": "Apple-platform skills and the Glaze icon tooling, built from WWDC26 sample code and the apple GitHub organisation.",
+  "owner": {
+    "name": "Teja Punna"
+  },
+  "plugins": [
+    {
+      "name": "orchard",
+      "source": "./orchard",
+      "description": "Apple-platform skills from WWDC26 sample code, a map of Apple's open-source repositories, and Glaze icon tooling."
+    }
+  ]
+}

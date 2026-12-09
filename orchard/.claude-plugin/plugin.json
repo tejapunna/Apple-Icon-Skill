@@ -1,0 +1,24 @@
+{
+  "name": "orchard",
+  "version": "0.1.0",
+  "description": "Skills for building on Apple platforms with the APIs introduced at WWDC26, a map of Apple's 194 open-source repositories, and Glaze: tooling to create, check and preview Icon Composer .icon app icons on any OS.",
+  "author": {
+    "name": "Teja Punna"
+  },
+  "license": "MIT",
+  "keywords": [
+    "apple",
+    "swift",
+    "swiftui",
+    "app-intents",
+    "siri",
+    "pencilkit",
+    "realitykit",
+    "visionos",
+    "app-icon",
+    "icon-composer",
+    "liquid-glass"
+  ],
+  "homepage": "https://github.com/tejapunna/Apple-Icon-Skill",
+  "repository": "https://github.com/tejapunna/Apple-Icon-Skill"
+}

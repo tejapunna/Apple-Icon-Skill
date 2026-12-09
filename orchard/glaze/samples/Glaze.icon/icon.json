@@ -1,0 +1,145 @@
+{
+  "fill-specializations" : [
+    {
+      "value" : {
+        "linear-gradient" : [
+          "srgb:0.96078,0.94902,1.00000,1.00000",
+          "srgb:0.78431,0.81961,1.00000,1.00000"
+        ],
+        "orientation" : {
+          "start" : {
+            "x" : 0.5,
+            "y" : 0
+          },
+          "stop" : {
+            "x" : 0.5,
+            "y" : 1
+          }
+        }
+      }
+    },
+    {
+      "appearance" : "dark",
+      "value" : {
+        "linear-gradient" : [
+          "srgb:0.14902,0.16078,0.33725,1.00000",
+          "srgb:0.03529,0.03922,0.10980,1.00000"
+        ],
+        "orientation" : {
+          "start" : {
+            "x" : 0.5,
+            "y" : 0
+          },
+          "stop" : {
+            "x" : 0.5,
+            "y" : 1
+          }
+        }
+      }
+    }
+  ],
+  "groups" : [
+    {
+      "layers" : [
+        {
+          "glass" : false,
+          "image-name" : "4-spark.svg",
+          "name" : "spark",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              150,
+              150
+            ]
+          }
+        }
+      ],
+      "name" : "Spark",
+      "shadow" : {
+        "kind" : "none",
+        "opacity" : 0.5
+      },
+      "specular" : false,
+      "translucency" : {
+        "enabled" : false,
+        "value" : 0.5
+      }
+    },
+    {
+      "blur-material" : 0.6,
+      "layers" : [
+        {
+          "image-name" : "3-tile-front.svg",
+          "name" : "front tile",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              150,
+              150
+            ]
+          }
+        }
+      ],
+      "name" : "Front",
+      "shadow" : {
+        "kind" : "layer-color",
+        "opacity" : 0.5
+      },
+      "specular" : true,
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.55
+      }
+    },
+    {
+      "blur-material" : 0.4,
+      "layers" : [
+        {
+          "image-name" : "2-tile-middle.svg",
+          "name" : "middle tile"
+        }
+      ],
+      "name" : "Middle",
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.5
+      },
+      "specular" : true,
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.35
+      }
+    },
+    {
+      "layers" : [
+        {
+          "image-name" : "1-tile-back.svg",
+          "name" : "back tile",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              -150,
+              -150
+            ]
+          }
+        }
+      ],
+      "name" : "Back",
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.5
+      },
+      "specular" : true,
+      "translucency" : {
+        "enabled" : false,
+        "value" : 0.5
+      }
+    }
+  ],
+  "supported-platforms" : {
+    "circles" : [
+      "watchOS"
+    ],
+    "squares" : "shared"
+  }
+}

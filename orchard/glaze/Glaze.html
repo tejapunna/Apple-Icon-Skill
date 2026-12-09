@@ -1,0 +1,695 @@
+<!doctype html>
+<!--
+  Glaze: open, edit, preview and save Icon Composer `.icon` bundles on any desktop.
+  Runs straight from disk (file://) in Edge or Chrome. No install, no network, no dependencies.
+
+  Files: Glaze.html (this app), core.js (format + preview engine, shared with cli.js),
+         sample.js (the bundled sample icon, generated from samples/Glaze.icon by:
+           node -e "const {loadIcon}=require('./cli.js'),fs=require('fs'),i=loadIcon('samples/Glaze.icon'),a={};for(const k in i.assets)a[k]=i.assets[k].href;fs.writeFileSync('sample.js','window.GLAZE_SAMPLE = '+JSON.stringify({name:'Glaze',json:i.raw,assets:a})+';\n')")
+
+  The preview is an independent approximation. It is not Apple's renderer; check the real result in Xcode.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glaze</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23232650'/%3E%3Crect x='10' y='10' width='28' height='28' rx='7' fill='%2325c9b8'/%3E%3Crect x='18' y='18' width='28' height='28' rx='7' fill='%237a5cff'/%3E%3Crect x='26' y='26' width='28' height='28' rx='7' fill='%23ff6fa5'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --paper: #e8ecf1; --surface: #f7f9fb; --raised: #ffffff; --line: #d3d9e1; --ink: #1b2430; --muted: #5c6877;
+    --accent: #2f5bea; --accent-ink: #ffffff; --warn: #a45c00; --err: #bf3327; --ok: #1f7a4d;
+    --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    --display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --paper: #14181d; --surface: #1c2128; --raised: #252b34; --line: #323a46; --ink: #e8edf3; --muted: #97a3b2;
+      --accent: #8aa5ff; --accent-ink: #0e1422; --warn: #f0b259; --err: #ff8a7d; --ok: #6fd3a0; }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font: 13px/1.45 var(--font); color: var(--ink); background: var(--paper); display: grid;
+    grid-template: "bar bar bar" auto "tree stage insp" minmax(0, 1fr) / 264px minmax(0, 1fr) 312px; overflow: hidden; }
+  button, input, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+  /* top bar */
+  header { grid-area: bar; display: flex; align-items: center; gap: 6px; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--line); }
+  .doc-name { font: 600 15px/1.2 var(--display); border: 1px solid transparent; background: none; padding: 4px 6px; border-radius: 6px; min-width: 60px; width: 200px; }
+  .doc-name:hover, .doc-name:focus { border-color: var(--line); background: var(--raised); }
+  .ext { color: var(--muted); margin-left: -6px; margin-right: 6px; }
+  .dirty { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); visibility: hidden; }
+  .dirty.on { visibility: visible; }
+  .spacer { flex: 1; }
+  .btn { border: 1px solid var(--line); background: var(--raised); border-radius: 7px; padding: 5px 11px; cursor: pointer; white-space: nowrap; }
+  .btn:hover { border-color: var(--muted); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn.quiet { border-color: transparent; background: none; padding: 4px 7px; }
+  .btn.quiet:hover { background: var(--paper); }
+  .btn[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+  .sep { width: 1px; align-self: stretch; background: var(--line); margin: 2px 4px; }
+
+  /* layers */
+  .tree { grid-area: tree; background: var(--surface); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  .pane-head { display: flex; align-items: center; gap: 4px; padding: 10px 12px 6px; font: 600 13px var(--display); }
+  .rows { overflow: auto; padding: 0 6px 8px; flex: 1; min-height: 80px; }
+  .row { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; border: 0; background: none; border-radius: 6px; padding: 5px 6px; cursor: pointer; }
+  .row:hover { background: var(--paper); }
+  .row.sel { background: var(--accent); color: var(--accent-ink); }
+  .row.layer { padding-left: 22px; }
+  .row .label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row.group .label { font-weight: 600; }
+  .row.off .label { opacity: .5; text-decoration: line-through; }
+  .thumb { width: 22px; height: 22px; border-radius: 5px; background: repeating-conic-gradient(#0001 0 25%, #0000 0 50%) 0 0/8px 8px, var(--raised); object-fit: contain; flex: none; border: 1px solid var(--line); }
+  .mini { border: 0; background: none; cursor: pointer; border-radius: 4px; padding: 1px 5px; opacity: .65; color: inherit; }
+  .mini:hover { opacity: 1; background: #8883; }
+  .problems { border-top: 1px solid var(--line); max-height: 34%; overflow: auto; padding: 8px 12px 10px; }
+  .problems h2 { font: 600 13px var(--display); margin: 0 0 4px; }
+  .problems p { margin: 0 0 6px; color: var(--muted); }
+  .issue { margin: 0 0 6px; padding-left: 10px; border-left: 3px solid var(--warn); }
+  .issue.error { border-color: var(--err); }
+  .issue.info { border-color: var(--line); color: var(--muted); }
+  .issue code { display: block; font: 11px/1.3 Consolas, monospace; color: var(--muted); word-break: break-all; }
+
+  /* stage */
+  .stage-wrap { grid-area: stage; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .stage-bar { display: flex; align-items: center; gap: 6px; padding: 8px 12px; flex-wrap: wrap; }
+  .swatches { display: flex; gap: 4px; }
+  .swatch { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line); cursor: pointer; padding: 0; }
+  .swatch[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--accent); }
+  .stage { flex: 1; min-height: 0; margin: 0 12px; border-radius: 14px; display: grid; place-items: center; position: relative; overflow: hidden; border: 1px solid var(--line); touch-action: none; }
+  .stage.drop { outline: 3px dashed var(--accent); outline-offset: -8px; }
+  .stage svg { width: min(72%, 62vh); height: auto; aspect-ratio: 1; display: block; filter: drop-shadow(0 18px 30px #0003); }
+  .stage.grab { cursor: grab; } .stage.grabbing { cursor: grabbing; }
+  .hint { position: absolute; left: 12px; bottom: 10px; right: 12px; text-align: center; font-size: 12px; color: #fff; text-shadow: 0 1px 3px #000a; pointer-events: none; }
+  .bd-paper { background: #f1f2f5; } .bd-ink { background: #17181c; }
+  .bd-dawn { background: linear-gradient(135deg, #ffd9a0, #f2a7c3 45%, #7fb7ff); }
+  .bd-dusk { background: linear-gradient(135deg, #3a2a6b, #14315c 55%, #0b3d4f); }
+  .bd-check { background: repeating-conic-gradient(#c9ced6 0 25%, #eef0f3 0 50%) 0 0/24px 24px; }
+  .strip { display: flex; gap: 8px; padding: 10px 12px 12px; overflow-x: auto; align-items: stretch; }
+  .variant { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 6px 8px 5px; cursor: pointer; display: grid; gap: 3px; justify-items: center; min-width: 84px; }
+  .variant svg { width: 56px; height: 56px; display: block; }
+  .variant .well { border-radius: 8px; padding: 5px; }
+  .variant[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .variant small { color: var(--muted); }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; background: var(--raised); }
+  .seg button { border: 0; background: none; padding: 5px 10px; cursor: pointer; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+
+  /* inspector */
+  .insp { grid-area: insp; background: var(--surface); border-left: 1px solid var(--line); overflow: auto; padding-bottom: 20px; }
+  .insp h2 { font: 600 13px var(--display); margin: 14px 12px 6px; }
+  .insp h2:first-child { margin-top: 10px; }
+  .what { margin: 10px 12px 0; font: 600 16px/1.25 var(--display); overflow-wrap: anywhere; }
+  .what small { display: block; font: 12px var(--font); color: var(--muted); }
+  .field { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 4px 8px; padding: 3px 12px; }
+  .field > label, .field > .lab { color: var(--muted); }
+  .field .ctl { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
+  .field input[type="range"] { flex: 1; min-width: 60px; accent-color: var(--accent); }
+  .field input[type="number"], .field input[type="text"], .field select { background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; min-width: 0; }
+  .field input[type="number"] { width: 68px; font-variant-numeric: tabular-nums; }
+  .field input[type="text"] { width: 100%; }
+  .field input[type="color"] { width: 34px; height: 24px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; }
+  .field output { width: 34px; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .only { grid-column: 2; justify-self: start; font-size: 11px; border: 1px solid var(--accent); color: var(--accent); background: none; border-radius: 20px; padding: 0 7px; cursor: pointer; }
+  .only:hover { background: var(--accent); color: var(--accent-ink); }
+  .scope { margin: 10px 12px 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--raised); display: flex; gap: 8px; align-items: flex-start; }
+  .scope input { margin-top: 3px; accent-color: var(--accent); }
+  .scope small { display: block; color: var(--muted); }
+  .note { margin: 6px 12px; color: var(--muted); font-size: 12px; }
+  .toast { position: fixed; left: 50%; top: 58px; transform: translateX(-50%); background: var(--ink); color: var(--surface); padding: 8px 14px; border-radius: 9px; box-shadow: 0 8px 24px #0005; max-width: 70vw; z-index: 5; }
+  .toast[hidden] { display: none; }
+  @media (max-width: 900px) { body { grid-template: "bar" auto "stage" minmax(320px, 1fr) "tree" auto "insp" auto / 1fr; overflow: auto; } .tree, .insp { border: 0; border-top: 1px solid var(--line); } }
+</style>
+</head>
+<body>
+<header>
+  <input class="doc-name" id="docName" aria-label="Icon name" spellcheck="false"><span class="ext">.icon</span>
+  <span class="dirty" id="dirty" title="Unsaved changes"></span>
+  <span class="spacer"></span>
+  <button class="btn quiet" id="undo" title="Undo (Ctrl+Z)">Undo</button>
+  <button class="btn quiet" id="redo" title="Redo (Ctrl+Y)">Redo</button>
+  <span class="sep"></span>
+  <button class="btn" id="new">New</button>
+  <button class="btn" id="open">Open…</button>
+  <button class="btn" id="exportPng" title="Save the variant on screen as a 1024 px PNG">Export PNG</button>
+  <button class="btn" id="exportSheet" title="Save every variant on one sheet">Export sheet</button>
+  <button class="btn" id="saveZip" title="Download the .icon folder as a zip">Download .zip</button>
+  <button class="btn primary" id="save" title="Save (Ctrl+S)">Save</button>
+</header>
+
+<aside class="tree" aria-label="Layers">
+  <div class="pane-head"><span>Layers</span><span class="spacer"></span>
+    <button class="btn quiet" id="addGroup" title="Add an empty group in front">+ Group</button>
+    <button class="btn quiet" id="addLayer" title="Add SVG or PNG artwork to the selected group">+ Artwork</button>
+  </div>
+  <div class="rows" id="rows"></div>
+  <section class="problems" id="problems" aria-live="polite"></section>
+</aside>
+
+<main class="stage-wrap">
+  <div class="stage-bar">
+    <div class="seg" id="platforms" role="group" aria-label="Platform"></div>
+    <span class="spacer"></span>
+    <button class="btn" id="fx" aria-pressed="true" title="Show or hide the glass effects">Effects</button>
+    <button class="btn" id="grid" aria-pressed="false" title="Show the placement grid">Grid</button>
+    <label class="btn" title="Tint colour for the tinted variants" style="display:flex;gap:6px;align-items:center">Tint <input type="color" id="tint" value="#ff9f0a" style="width:24px;height:18px;border:0;padding:0;background:none"></label>
+    <div class="swatches" id="backdrops" role="group" aria-label="Preview backdrop"></div>
+  </div>
+  <div class="stage bd-paper grab" id="stage" tabindex="0" aria-label="Icon preview. Drag to move the selected layer or group; arrow keys nudge it.">
+    <div id="preview"></div>
+    <div class="hint" id="hint"></div>
+  </div>
+  <div class="strip" id="strip" role="group" aria-label="Appearance"></div>
+</main>
+
+<aside class="insp" id="insp" aria-label="Inspector"></aside>
+<div class="toast" id="toast" role="status" hidden></div>
+<input type="file" id="pickFolder" webkitdirectory hidden>
+<input type="file" id="pickArt" accept=".svg,.png,image/svg+xml,image/png" multiple hidden>
+
+<script src="core.js"></script>
+<script src="sample.js"></script>
+<script>
+'use strict';
+const C = window.GlazeCore;
+const $ = (id) => document.getElementById(id);
+const h = (tag, props, ...kids) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === 'class') el.className = v; else if (k === 'text') el.textContent = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (v === true) el.setAttribute(k, ''); else if (v !== false && v != null) el.setAttribute(k, v);
+  }
+  for (const kid of kids.flat(Infinity)) if (kid != null && kid !== false) el.append(kid);
+  return el;
+};
+
+const VARIANTS = [
+  { key: 'light', label: 'Default', appearance: 'light', well: '#ffffff' },
+  { key: 'dark', label: 'Dark', appearance: 'dark', well: '#1c1c1e' },
+  { key: 'clear-light', label: 'Clear light', appearance: 'tinted', mono: 'clear-light', well: 'linear-gradient(135deg,#ffd9a0,#7fb7ff)' },
+  { key: 'clear-dark', label: 'Clear dark', appearance: 'tinted', mono: 'clear-dark', well: 'linear-gradient(135deg,#3a2a6b,#0b3d4f)' },
+  { key: 'tinted-light', label: 'Tinted light', appearance: 'tinted', mono: 'tinted-light', well: '#ffffff' },
+  { key: 'tinted-dark', label: 'Tinted dark', appearance: 'tinted', mono: 'tinted-dark', well: '#1c1c1e' },
+];
+const BACKDROPS = [['paper', 'Light', '#f1f2f5'], ['ink', 'Dark', '#17181c'], ['dawn', 'Warm wallpaper', 'linear-gradient(135deg,#ffd9a0,#7fb7ff)'], ['dusk', 'Night wallpaper', 'linear-gradient(135deg,#3a2a6b,#0b3d4f)'], ['check', 'Transparent', 'repeating-conic-gradient(#c9ced6 0 25%,#eef0f3 0 50%) 0 0/10px 10px']];
+const APPEARANCE_NAME = { light: 'Default', dark: 'Dark', tinted: 'Mono' };
+
+const st = {
+  name: 'Untitled', doc: C.newDocument(), assets: {}, dir: null, unsavedAssets: new Set(),
+  sel: { type: 'icon' }, platform: 'iOS', variant: 'light', effects: true, grid: false, backdrop: 'paper', tint: '#ff9f0a',
+  only: false, dirty: false, undo: [], redo: [], lastEdit: '', lastEditAt: 0, lint: [],
+  others: [], // files in the bundle that Glaze does not edit or preview; carried along so saving never drops them
+};
+const variant = () => VARIANTS.find((v) => v.key === st.variant);
+const ctx = () => ({ platform: st.platform, appearance: variant().appearance });
+
+// ---------------------------------------------------------------- document edits
+
+/** Run an edit with undo. Edits sharing a `tag` within a second merge into one undo step (slider drags). */
+function edit(fn, tag) {
+  const now = Date.now();
+  if (!(tag && tag === st.lastEdit && now - st.lastEditAt < 1000)) { st.undo.push(JSON.stringify({ doc: st.doc, sel: st.sel })); if (st.undo.length > 200) st.undo.shift(); st.redo = []; }
+  st.lastEdit = tag || ''; st.lastEditAt = now;
+  fn();
+  st.dirty = true;
+  syncButtons();
+}
+function syncButtons() { $('undo').disabled = !st.undo.length; $('redo').disabled = !st.redo.length; $('dirty').classList.toggle('on', st.dirty); }
+function step(from, to) {
+  if (!from.length) return;
+  to.push(JSON.stringify({ doc: st.doc, sel: st.sel }));
+  const s = JSON.parse(from.pop()); st.doc = s.doc; st.sel = s.sel; st.dirty = true; st.lastEdit = '';
+  renderAll();
+}
+
+/** Every file in Assets/, including ones Glaze cannot preview. */
+const assetNames = () => Object.keys(st.assets).concat(st.others.filter((f) => /^Assets\/[^/]+$/.test(f.path)).map((f) => f.path.slice(7)));
+const selGroup = () => (st.sel.type === 'icon' ? null : st.doc.groups[st.sel.g]);
+const selLayer = () => (st.sel.type === 'layer' ? st.doc.groups[st.sel.g].layers[st.sel.l] : null);
+const selObject = () => selLayer() || selGroup() || st.doc;
+const selLevel = () => (st.sel.type === 'icon' ? 'doc' : st.sel.type);
+
+const get = (obj, level, key) => C.resolve(obj, key, ctx(), C.DEFAULTS[level][key]);
+/** Which variant scope an edit to `key` lands in: the override already showing, a new one if asked, else everything. */
+function scopeFor(obj, key) {
+  const e = C.pickEntry(obj, key, ctx()) || {};
+  if (!st.only) return { appearance: e.appearance, idiom: e.idiom };
+  // narrow further than the entry on show: position by platform, everything else by appearance
+  const want = key === 'position' ? { idiom: st.platform === 'watchOS' ? 'watchOS' : 'square' } : ctx().appearance === 'light' ? {} : { appearance: ctx().appearance };
+  return { appearance: e.appearance !== undefined ? e.appearance : want.appearance, idiom: e.idiom !== undefined ? e.idiom : want.idiom };
+}
+function put(obj, key, value, tag) { edit(() => C.setValue(obj, key, value, scopeFor(obj, key)), tag); }
+
+// ---------------------------------------------------------------- rendering
+
+let previewQueued = false;
+function drawPreview() {
+  if (previewQueued) return; previewQueued = true;
+  requestAnimationFrame(() => {
+    previewQueued = false;
+    const v = variant();
+    $('preview').innerHTML = C.render(st.doc, st.assets, { platform: st.platform, appearance: v.appearance, mono: v.mono, tint: st.tint, effects: st.effects, grid: st.grid ? (st.backdrop === 'ink' || st.backdrop === 'dusk' ? 'light' : 'dark') : false, id: 'p' });
+    $('dirty').classList.toggle('on', st.dirty);
+    clearTimeout(drawPreview.t); drawPreview.t = setTimeout(drawStrip, 140);
+  });
+}
+function drawStrip() {
+  const strip = $('strip'); strip.textContent = '';
+  for (const v of VARIANTS) {
+    const well = h('div', { class: 'well', style: `background:${v.well}` });
+    well.innerHTML = C.render(st.doc, st.assets, { platform: st.platform, appearance: v.appearance, mono: v.mono, tint: st.tint, effects: st.effects, size: 56, id: 't' + v.key });
+    strip.append(h('button', { class: 'variant', 'aria-pressed': String(v.key === st.variant), onclick: () => { st.variant = v.key; renderAll(); } }, well, h('small', { text: v.label })));
+  }
+  lint();
+}
+
+function drawTree() {
+  const rows = $('rows'); rows.textContent = '';
+  const c = ctx();
+  const mini = (text, title, fn) => h('span', { class: 'mini', role: 'button', tabindex: '0', title, 'aria-label': title, text,
+    onclick: (e) => { e.stopPropagation(); fn(); }, onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); fn(); } } });
+  rows.append(h('button', { class: 'row group' + (st.sel.type === 'icon' ? ' sel' : ''), onclick: () => select({ type: 'icon' }) }, h('span', { class: 'label', text: 'Background' })));
+  st.doc.groups.forEach((g, gi) => {
+    const gOff = C.resolveGroup(g, 'hidden', c);
+    rows.append(h('button', { class: `row group${st.sel.type === 'group' && st.sel.g === gi ? ' sel' : ''}${gOff ? ' off' : ''}`, onclick: () => select({ type: 'group', g: gi }) },
+      h('span', { class: 'label', text: g.name || `Group ${gi + 1}` }),
+      mini('↑', 'Bring group forward', () => move(gi, null, -1)), mini('↓', 'Send group backward', () => move(gi, null, 1)),
+      mini(gOff ? '○' : '●', gOff ? 'Show group' : 'Hide group', () => { put(g, 'hidden', !gOff); renderAll(); })));
+    g.layers.forEach((l, li) => {
+      const off = C.resolveLayer(l, 'hidden', c); const img = st.assets[C.resolveLayer(l, 'image-name', c)];
+      rows.append(h('button', { class: `row layer${st.sel.type === 'layer' && st.sel.g === gi && st.sel.l === li ? ' sel' : ''}${off || gOff ? ' off' : ''}`, onclick: () => select({ type: 'layer', g: gi, l: li }) },
+        img ? h('img', { class: 'thumb', src: img.href, alt: '' }) : h('span', { class: 'thumb' }),
+        h('span', { class: 'label', text: l.name || l['image-name'] || `Layer ${li + 1}` }),
+        mini('↑', 'Bring layer forward', () => move(gi, li, -1)), mini('↓', 'Send layer backward', () => move(gi, li, 1)),
+        mini(off ? '○' : '●', off ? 'Show layer' : 'Hide layer', () => { put(l, 'hidden', !off); renderAll(); })));
+    });
+  });
+  if (!st.doc.groups.length) rows.append(h('p', { class: 'note', text: 'No artwork yet. Add SVG or PNG layers with “+ Artwork”, or drop files on the preview.' }));
+}
+
+function move(gi, li, d) {
+  const list = li == null ? st.doc.groups : st.doc.groups[gi].layers; const i = li == null ? gi : li; const j = i + d;
+  if (j < 0 || j >= list.length) return;
+  edit(() => { [list[i], list[j]] = [list[j], list[i]]; });
+  st.sel = li == null ? { type: 'group', g: j } : { type: 'layer', g: gi, l: j };
+  renderAll();
+}
+function select(sel) { st.sel = sel; drawTree(); drawInspector(); updateHint(); }
+
+function lint() {
+  const names = assetNames();
+  const issues = C.validate(st.doc, names).concat(st.lint).filter((i) => i.level !== 'info' || i.message.includes('not used'));
+  const box = $('problems'); box.textContent = '';
+  const errs = issues.filter((i) => i.level === 'error').length;
+  box.append(h('h2', { text: issues.length ? `Checks: ${errs} error${errs === 1 ? '' : 's'}, ${issues.length - errs} note${issues.length - errs === 1 ? '' : 's'}` : 'Checks' }));
+  if (!issues.length) box.append(h('p', { text: 'Nothing to fix. The file matches what Icon Composer writes.' }));
+  for (const i of issues) box.append(h('p', { class: 'issue ' + i.level }, i.message, h('code', { text: i.path })));
+}
+
+// ---------------------------------------------------------------- inspector
+
+function drawInspector() {
+  const box = $('insp'); box.textContent = '';
+  const obj = selObject(); const level = selLevel(); const c = ctx();
+  const v = variant();
+  const title = level === 'doc' ? 'Background' : level === 'group' ? (obj.name || `Group ${st.sel.g + 1}`) : (obj.name || 'Layer');
+  box.append(h('p', { class: 'what' }, title, h('small', { text: `${level === 'doc' ? 'Icon' : level === 'group' ? 'Group' : 'Layer'}, shown as ${v.label} on ${st.platform}` })));
+
+  const canVary = c.appearance !== 'light' || level !== 'doc';
+  box.append(h('label', { class: 'scope' },
+    h('input', { type: 'checkbox', checked: st.only, disabled: !canVary, onchange: (e) => { st.only = e.target.checked; } }),
+    h('span', {}, `Change only this variant`, h('small', { text: c.appearance === 'light' ? `Position changes apply to ${st.platform === 'watchOS' ? 'watchOS' : 'iOS and macOS'} only. Other settings have no Default-only override.` : `New changes apply to ${APPEARANCE_NAME[c.appearance]} only; position changes to ${st.platform === 'watchOS' ? 'watchOS' : 'iOS and macOS'} only.` }))));
+
+  const field = (label, key, ...ctl) => {
+    const e = key && C.pickEntry(obj, key, c);
+    const scoped = e && (e.appearance !== undefined || e.idiom !== undefined);
+    const row = h('div', { class: 'field' }, h('span', { class: 'lab', text: label }), h('div', { class: 'ctl' }, ctl));
+    if (scoped) row.append(h('button', { class: 'only', title: 'Remove this override and use the shared value', text: `${[APPEARANCE_NAME[e.appearance], e.idiom === 'square' ? 'iOS and macOS' : e.idiom].filter(Boolean).join(', ')} only ✕`,
+      onclick: () => { edit(() => C.clearValue(obj, key, { appearance: e.appearance, idiom: e.idiom })); renderAll(); } }));
+    return row;
+  };
+  const slider = (key, value, onInput, max = 1) => {
+    const out = h('output', { text: Math.round(value * 100) + '%' });
+    return [h('input', { type: 'range', min: 0, max, step: 0.01, value, 'aria-label': key, oninput: (e) => { const n = +e.target.value; out.textContent = Math.round(n * 100) + '%'; onInput(n); drawPreview(); }, onchange: drawInspector }), out];
+  };
+  const choice = (value, options, onChange) => h('select', { onchange: (e) => { onChange(e.target.value); renderAll(); } }, options.map(([val, text]) => h('option', { value: val, selected: val === value, text })));
+  const check = (value, onChange, text) => h('label', { style: 'display:flex;gap:6px;align-items:center' }, h('input', { type: 'checkbox', checked: value, onchange: (e) => { onChange(e.target.checked); renderAll(); } }), text || '');
+  const colour = (value, onChange, tag) => {
+    const a = C.toSrgb(value).a;
+    return [h('input', { type: 'color', value: C.toHex(value), 'aria-label': 'Colour', oninput: (e) => { onChange(C.hexToColor(e.target.value, C.toSrgb(value).a)); value = C.hexToColor(e.target.value, a); drawPreview(); }, onchange: drawInspector }),
+      h('input', { type: 'number', min: 0, max: 100, step: 1, value: Math.round(a * 100), title: 'Opacity %', 'aria-label': 'Colour opacity percent', onchange: (e) => { onChange(C.hexToColor(C.toHex(value), Math.min(100, Math.max(0, +e.target.value)) / 100)); renderAll(); } })];
+  };
+
+  // ---- fill (background and layers)
+  const fillFields = () => {
+    const fill = get(obj, level, 'fill');
+    const kind = typeof fill === 'string' ? fill : fill.solid ? 'solid' : fill['linear-gradient'] ? 'linear-gradient' : 'automatic-gradient';
+    const opts = level === 'doc' ? [['automatic', 'Automatic'], ['system-light', 'System light'], ['system-dark', 'System dark']] : [['automatic', 'From the artwork'], ['none', 'None (clear glass)']];
+    opts.push(['solid', 'Solid colour'], ['linear-gradient', 'Gradient'], ['automatic-gradient', 'Automatic gradient']);
+    if (!opts.some(([k]) => k === kind)) opts.unshift([kind, kind]);
+    const base = typeof fill === 'object' ? (fill.solid || fill['automatic-gradient'] || fill['linear-gradient'][0]) : 'srgb:0.18,0.36,0.92,1';
+    const make = (k) => (k === 'solid' ? { solid: base } : k === 'automatic-gradient' ? { 'automatic-gradient': base }
+      : k === 'linear-gradient' ? { 'linear-gradient': [base, 'srgb:0.05,0.10,0.35,1'], orientation: { start: { x: 0.5, y: 0 }, stop: { x: 0.5, y: 1 } } } : k);
+    box.append(h('h2', { text: level === 'doc' ? 'Background fill' : 'Colour' }));
+    box.append(field('Fill', 'fill', choice(kind, opts, (k) => put(obj, 'fill', make(k)))));
+    if (kind === 'solid') box.append(field('Colour', null, colour(fill.solid, (col) => put(obj, 'fill', { solid: col }, 'fill'))));
+    if (kind === 'automatic-gradient') box.append(field('Colour', null, colour(fill['automatic-gradient'], (col) => put(obj, 'fill', { 'automatic-gradient': col }, 'fill'))));
+    if (kind === 'linear-gradient') {
+      const set = (i) => (col) => { const g = fill['linear-gradient'].slice(); g[i] = col; put(obj, 'fill', Object.assign({}, fill, { 'linear-gradient': g }), 'fill' + i); };
+      box.append(field('From', null, colour(fill['linear-gradient'][0], set(0))), field('To', null, colour(fill['linear-gradient'][1], set(1))),
+        field('', null, h('button', { class: 'btn', text: 'Swap colours', onclick: () => { put(obj, 'fill', Object.assign({}, fill, { 'linear-gradient': fill['linear-gradient'].slice().reverse() })); renderAll(); } })));
+    }
+  };
+
+  if (level === 'doc') {
+    fillFields();
+    const sp = st.doc['supported-platforms'] || {};
+    const has = (p) => C.supportsPlatform(st.doc, p);
+    const setPlatforms = (p, on) => edit(() => {
+      const now = { iOS: has('iOS'), macOS: has('macOS'), watchOS: has('watchOS') }; now[p] = on;
+      const next = {};
+      if (now.watchOS) next.circles = ['watchOS'];
+      if (now.iOS && now.macOS) next.squares = 'shared'; else if (now.iOS || now.macOS) next.squares = [now.iOS ? 'iOS' : 'macOS'];
+      st.doc['supported-platforms'] = next;
+    });
+    box.append(h('h2', { text: 'Platforms' }));
+    for (const p of C.PLATFORMS) box.append(field(p, null, check(has(p), (on) => setPlatforms(p, on), p === 'watchOS' ? 'Circle icon' : 'Square icon')));
+    box.append(h('p', { class: 'note', text: `${st.doc.groups.length} of 4 recommended groups used. Groups give the icon its depth; the first group in the list is in front.` }));
+    void sp;
+    return;
+  }
+
+  box.append(h('h2', { text: level === 'group' ? 'Group' : 'Layer' }), field('Name', null, h('input', { type: 'text', value: obj.name || '', 'aria-label': 'Name', onchange: (e) => { edit(() => { if (e.target.value) obj.name = e.target.value; else delete obj.name; }); renderAll(); } })));
+  if (level === 'layer') {
+    box.append(field('Artwork', 'image-name', choice(get(obj, 'layer', 'image-name') || '', Object.keys(st.assets).map((n) => [n, n]), (n) => put(obj, 'image-name', n))));
+    fillFields();
+  }
+
+  box.append(h('h2', { text: 'Appearance' }));
+  box.append(field('Visible', 'hidden', check(!get(obj, level, 'hidden'), (on) => put(obj, 'hidden', !on))));
+  box.append(field('Opacity', 'opacity', slider('opacity', get(obj, level, 'opacity'), (n) => put(obj, 'opacity', n, 'opacity'))));
+  box.append(field('Blend', 'blend-mode', choice(get(obj, level, 'blend-mode'), C.BLEND_MODES.map((b) => [b, b.replace(/-/g, ' ')]), (b) => put(obj, 'blend-mode', b))));
+
+  box.append(h('h2', { text: 'Glass' }));
+  if (level === 'layer') {
+    box.append(field('Glass', 'glass', check(!!get(obj, 'layer', 'glass'), (on) => put(obj, 'glass', on), 'Light this layer as glass')));
+    box.append(h('p', { class: 'note', text: 'Highlights, frost, translucency and shadow are set on the group.' }));
+  } else {
+    box.append(field('Lighting', 'lighting', choice(get(obj, 'group', 'lighting'), [['individual', 'Each layer separately'], ['combined', 'All layers as one']], (m) => put(obj, 'lighting', m))));
+    const spec = get(obj, 'group', 'specular');
+    box.append(field('Highlights', 'specular', choice(String(spec), [['false', 'Off'], ['true', 'Automatic'], ['inside', 'Inside the edge'], ['outside', 'Outside the edge']], (s) => {
+      put(obj, 'specular', s === 'true' ? true : s === 'false' ? false : s);
+      // files that place the highlight also declare the feature at the top level
+      if (s === 'inside' || s === 'outside') st.doc.features = Array.from(new Set([...(st.doc.features || []), 'specular-location'])).sort();
+    })));
+    const frost = get(obj, 'group', 'blur-material');
+    box.append(field('Frost', 'blur-material', check(frost != null, (on) => put(obj, 'blur-material', on ? 0.5 : null)), frost != null ? slider('frost', frost, (n) => put(obj, 'blur-material', n, 'frost')) : null));
+    const tr = get(obj, 'group', 'translucency');
+    box.append(field('Translucency', 'translucency', check(tr.enabled, (on) => put(obj, 'translucency', { enabled: on, value: tr.value })), slider('translucency', tr.value, (n) => put(obj, 'translucency', { enabled: get(obj, 'group', 'translucency').enabled, value: n }, 'translucency'))));
+    const sh = get(obj, 'group', 'shadow');
+    box.append(field('Shadow', 'shadow', choice(sh.kind, [['neutral', 'Neutral'], ['layer-color', 'Coloured by the layer'], ['none', 'None']], (k) => put(obj, 'shadow', { kind: k, opacity: sh.opacity })),
+      slider('shadow', Math.min(1, sh.opacity), (n) => put(obj, 'shadow', { kind: get(obj, 'group', 'shadow').kind, opacity: n }, 'shadow'))));
+    if (obj.refractivity || obj['refractivity-specializations']) box.append(h('p', { class: 'note', text: 'This group has refraction settings. Glaze keeps them as they are and does not preview refraction.' }));
+  }
+
+  box.append(h('h2', { text: 'Position' }));
+  const pos = get(obj, level, 'position');
+  const t = pos['translation-in-points'];
+  const setPos = (x, y, s) => put(obj, 'position', { 'scale': s, 'translation-in-points': [x, y] });
+  const n = (value, title, fn, stepBy = 1) => h('input', { type: 'number', step: stepBy, value: +(+value).toFixed(3), title, 'aria-label': title, onchange: (e) => { const val = parseFloat(e.target.value); if (Number.isFinite(val)) { fn(val); renderAll(); } } });
+  box.append(field('Offset', 'position', n(t[0], 'X in points from the centre', (x) => setPos(x, t[1], pos.scale)), n(t[1], 'Y in points from the centre (down is positive)', (y) => setPos(t[0], y, pos.scale))));
+  box.append(field('Scale', null, n(pos.scale, 'Scale', (s) => { if (s > 0) setPos(t[0], t[1], s); }, 0.05), h('button', { class: 'btn', text: 'Centre', onclick: () => { setPos(0, 0, pos.scale); renderAll(); } })));
+
+  box.append(h('h2', { text: 'Remove' }));
+  box.append(field('', null, h('button', { class: 'btn', text: level === 'group' ? 'Delete group' : 'Delete layer', onclick: remove })));
+}
+
+function remove() {
+  if (st.sel.type === 'icon') return;
+  edit(() => { if (st.sel.type === 'group') st.doc.groups.splice(st.sel.g, 1); else st.doc.groups[st.sel.g].layers.splice(st.sel.l, 1); });
+  st.sel = st.sel.type === 'layer' ? { type: 'group', g: st.sel.g } : { type: 'icon' };
+  renderAll(); toast('Deleted. Undo with Ctrl+Z. The artwork file stays in Assets.');
+}
+
+function updateHint() {
+  $('hint').textContent = st.sel.type === 'icon' ? '' : `Drag to move “${selObject().name || st.sel.type}”. Arrow keys nudge by 1 point, Shift for 10.`;
+  $('stage').classList.toggle('grab', st.sel.type !== 'icon');
+}
+
+function renderAll() {
+  if (st.sel.type !== 'icon' && !st.doc.groups[st.sel.g]) st.sel = { type: 'icon' };
+  if (st.sel.type === 'layer' && !st.doc.groups[st.sel.g].layers[st.sel.l]) st.sel = { type: 'group', g: st.sel.g };
+  if (!C.supportsPlatform(st.doc, st.platform)) st.platform = C.PLATFORMS.find((p) => C.supportsPlatform(st.doc, p)) || 'iOS';
+  $('docName').value = st.name; document.title = `${st.name}.icon - Glaze`;
+  syncButtons();
+  const plats = $('platforms'); plats.textContent = '';
+  for (const p of C.PLATFORMS) plats.append(h('button', { 'aria-pressed': String(p === st.platform), disabled: !C.supportsPlatform(st.doc, p), title: C.supportsPlatform(st.doc, p) ? '' : `This icon does not target ${p}. Turn it on under Background > Platforms.`, text: p, onclick: () => { st.platform = p; renderAll(); } }));
+  $('stage').className = `stage bd-${st.backdrop}`;
+  drawTree(); drawInspector(); updateHint(); drawPreview();
+}
+
+function toast(text, ms = 4200) { const t = $('toast'); t.textContent = text; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, ms); }
+
+// ---------------------------------------------------------------- files in
+
+const b64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); };
+const unb64 = (href) => Uint8Array.from(atob(href.slice(href.indexOf(',') + 1)), (ch) => ch.charCodeAt(0));
+
+/** Turn one artwork file into an asset entry. Returns lint notes for it. */
+function addAsset(name, bytes) {
+  const mime = C.mimeFor(name);
+  if (!mime) return [{ level: 'warning', path: `Assets/${name}`, message: 'Glaze previews SVG, PNG and JPEG artwork; this file is kept but not shown.' }];
+  const notes = []; let size;
+  if (mime === 'image/svg+xml') { const text = new TextDecoder().decode(bytes); size = C.svgSize(text); notes.push(...C.lintSvg(name, text)); } else size = C.rasterSize(bytes);
+  if (!size) { size = { width: 1024, height: 1024 }; notes.push({ level: 'warning', path: `Assets/${name}`, message: 'could not read the image size; assuming 1024 x 1024' }); }
+  st.assets[name] = { href: `data:${mime};base64,${b64(bytes)}`, width: size.width, height: size.height };
+  return notes;
+}
+
+/** files: [{ path: 'icon.json' | 'Assets/x.svg', bytes }] */
+function loadBundle(name, files, dir) {
+  const json = files.find((f) => f.path === 'icon.json');
+  if (!json) { toast('That folder has no icon.json, so it is not an .icon bundle.'); return; }
+  let doc;
+  try { doc = JSON.parse(new TextDecoder().decode(json.bytes)); } catch (e) { toast('icon.json is not valid JSON: ' + e.message); return; }
+  if (!doc || typeof doc !== 'object' || !Array.isArray(doc.groups) || doc.groups.some((g) => !g || !Array.isArray(g.layers))) { toast('icon.json does not look like an Icon Composer document (no groups with layers).'); return; }
+  Object.assign(st, { name: name.replace(/\.icon$/i, ''), doc, assets: {}, dir: dir || null, unsavedAssets: new Set(), sel: { type: 'icon' }, undo: [], redo: [], dirty: false, lint: [], only: false });
+  for (const f of files) if (f.path.startsWith('Assets/') && !f.path.slice(7).includes('/') && !f.path.slice(7).startsWith('.')) st.lint.push(...addAsset(f.path.slice(7), f.bytes));
+  st.others = files.filter((f) => f.path !== 'icon.json' && !(f.path.startsWith('Assets/') && st.assets[f.path.slice(7)]));
+  renderAll();
+}
+
+async function readDirHandle(dir) {
+  const files = [];
+  const read = async (handle, prefix) => { for await (const [n, hd] of handle.entries()) { if (hd.kind === 'file') files.push({ path: prefix + n, bytes: new Uint8Array(await (await hd.getFile()).arrayBuffer()) }); else await read(hd, prefix + n + '/'); } };
+  await read(dir, '');
+  loadBundle(dir.name, files, dir);
+}
+
+async function openBundle() {
+  if (st.dirty && !confirm('Discard unsaved changes?')) return;
+  if (window.showDirectoryPicker) {
+    try { await readDirHandle(await showDirectoryPicker({ id: 'glaze', mode: 'readwrite' })); return; } catch (e) { if (e.name === 'AbortError') return; /* fall through to the plain picker */ }
+  }
+  $('pickFolder').click();
+}
+$('pickFolder').addEventListener('change', async (e) => {
+  const list = Array.from(e.target.files); e.target.value = '';
+  if (!list.length) return;
+  const rootName = list[0].webkitRelativePath.split('/')[0];
+  const files = await Promise.all(list.map(async (f) => ({ path: f.webkitRelativePath.split('/').slice(1).join('/'), bytes: new Uint8Array(await f.arrayBuffer()) })));
+  loadBundle(rootName, files, null);
+});
+
+async function addArtwork(fileList) {
+  const files = Array.from(fileList).filter((f) => C.mimeFor(f.name));
+  if (!files.length) { toast('Add SVG or PNG files.'); return; }
+  const loaded = await Promise.all(files.map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) })));
+  edit(() => {
+    let gi = st.sel.type === 'icon' ? -1 : st.sel.g;
+    if (gi < 0) { st.doc.groups.unshift(C.newGroup()); gi = 0; }
+    for (const f of loaded) {
+      // Windows and Mac folders ignore case, so Logo.svg and logo.svg are the same file there.
+      const taken = (n) => assetNames().find((a) => a.toLowerCase() === n.toLowerCase());
+      let name = f.name;
+      for (let k = 2; ; k++) {
+        const hit = taken(name);
+        if (!hit) break;
+        if (st.assets[hit] && b64(f.bytes) === st.assets[hit].href.split(',')[1]) { name = hit; break; } // same artwork again: reuse it
+        name = f.name.replace(/(\.[^.]+)$/, ` ${k}$1`);
+      }
+      st.lint.push(...addAsset(name, f.bytes)); st.unsavedAssets.add(name);
+      st.doc.groups[gi].layers.unshift(C.newLayer(name));
+    }
+    st.sel = { type: 'layer', g: gi, l: 0 };
+  });
+  renderAll();
+}
+$('pickArt').addEventListener('change', (e) => { addArtwork(e.target.files); e.target.value = ''; });
+
+// drop a .icon folder or artwork files on the preview
+const stage = $('stage');
+stage.addEventListener('dragover', (e) => { e.preventDefault(); stage.classList.add('drop'); });
+stage.addEventListener('dragleave', () => stage.classList.remove('drop'));
+stage.addEventListener('drop', async (e) => {
+  e.preventDefault(); stage.classList.remove('drop');
+  const item = e.dataTransfer.items && e.dataTransfer.items[0];
+  const files = e.dataTransfer.files;
+  if (item && item.getAsFileSystemHandle) {
+    const handle = await item.getAsFileSystemHandle().catch(() => null);
+    if (handle && handle.kind === 'directory') { if (!st.dirty || confirm('Discard unsaved changes?')) await readDirHandle(handle); return; }
+  }
+  if (files.length) addArtwork(files);
+});
+
+// ---------------------------------------------------------------- files out
+
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return (b) => { let c = ~0; for (let i = 0; i < b.length; i++) c = t[(c ^ b[i]) & 255] ^ (c >>> 8); return ~c >>> 0; }; })();
+/** Minimal zip (stored, no compression). files: [{ path, bytes }] */
+function zip(files) {
+  const enc = new TextEncoder(); const parts = []; const central = []; let offset = 0;
+  const rec = (sig, fields) => { const b = new DataView(new ArrayBuffer(fields.reduce((n, f) => n + f[0], 4))); b.setUint32(0, sig, true); let o = 4; for (const [size, val] of fields) { if (size === 2) b.setUint16(o, val, true); else b.setUint32(o, val, true); o += size; } return new Uint8Array(b.buffer); };
+  for (const f of files) {
+    const name = enc.encode(f.path); const crc = CRC(f.bytes); const n = f.bytes.length;
+    const local = rec(0x04034b50, [[2, 20], [2, 0x800], [2, 0], [2, 0], [2, 0x21], [4, crc], [4, n], [4, n], [2, name.length], [2, 0]]);
+    central.push(rec(0x02014b50, [[2, 20], [2, 20], [2, 0x800], [2, 0], [2, 0], [2, 0x21], [4, crc], [4, n], [4, n], [2, name.length], [2, 0], [2, 0], [2, 0], [2, 0], [4, 0], [4, offset]]), name);
+    parts.push(local, name, f.bytes); offset += local.length + name.length + n;
+  }
+  const size = central.reduce((n, b) => n + b.length, 0);
+  return new Blob([...parts, ...central, rec(0x06054b50, [[2, 0], [2, 0], [2, files.length], [2, files.length], [4, size], [4, offset], [2, 0]])], { type: 'application/zip' });
+}
+function download(blob, name) { const a = h('a', { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+
+const bundleFiles = (prefix = '') => [{ path: prefix + 'icon.json', bytes: new TextEncoder().encode(C.serialize(st.doc)) }, ...Object.entries(st.assets).map(([n, a]) => ({ path: `${prefix}Assets/${n}`, bytes: unb64(a.href) })),
+  ...st.others.map((f) => ({ path: prefix + f.path, bytes: f.bytes }))];
+const blocking = () => C.validate(st.doc, assetNames()).filter((i) => i.level === 'error');
+
+async function writeTo(dir, all) {
+  const put1 = async (d, n, bytes) => { const w = await (await d.getFileHandle(n, { create: true })).createWritable(); await w.write(bytes); await w.close(); };
+  const names = all ? Object.keys(st.assets) : [...st.unsavedAssets];
+  if (names.length) { const a = await dir.getDirectoryHandle('Assets', { create: true }); for (const n of names) await put1(a, n, unb64(st.assets[n].href)); }
+  if (all) for (const f of st.others) { // a fresh folder also gets the files Glaze only carries
+    const parts = f.path.split('/'); let d = dir;
+    for (const seg of parts.slice(0, -1)) d = await d.getDirectoryHandle(seg, { create: true });
+    await put1(d, parts[parts.length - 1], f.bytes);
+  }
+  await put1(dir, 'icon.json', new TextEncoder().encode(C.serialize(st.doc))); // last: it must never point at artwork that failed to write
+  st.unsavedAssets.clear(); st.dirty = false; drawPreview();
+}
+
+async function save() {
+  const errs = blocking();
+  if (errs.length && !confirm(`This icon has ${errs.length} error(s) that Xcode is likely to reject (see Checks). Save anyway?`)) return;
+  try {
+    if (st.dir) {
+      if ((await st.dir.requestPermission({ mode: 'readwrite' })) !== 'granted') throw new Error('Windows did not allow writing to that folder.');
+      await writeTo(st.dir, false); toast(`Saved ${st.name}.icon`); return;
+    }
+    if (window.showDirectoryPicker) {
+      toast('Choose the folder to put ' + st.name + '.icon in.');
+      const parent = await showDirectoryPicker({ id: 'glaze-save', mode: 'readwrite' });
+      const exists = await parent.getDirectoryHandle(st.name + '.icon').then(() => true, () => false);
+      if (exists && !confirm(`“${parent.name}” already contains ${st.name}.icon. Write this icon into it? Its icon.json is replaced; artwork files with the same names are overwritten.`)) return;
+      const target = await parent.getDirectoryHandle(st.name + '.icon', { create: true });
+      await writeTo(target, true); st.dir = target; toast(`Saved ${st.name}.icon in “${parent.name}”`); return;
+    }
+  } catch (e) { if (e.name === 'AbortError') return; toast('Could not save to a folder (' + e.message + '). Downloading a zip instead.'); }
+  saveZip();
+}
+function saveZip() {
+  download(zip(bundleFiles(st.name + '.icon/')), st.name + '.icon.zip');
+  if (!st.dir) { st.dirty = false; syncButtons(); } // with a folder open, the folder itself is still unsaved
+  toast(`Downloaded ${st.name}.icon.zip. Unzip it to get the ${st.name}.icon folder.${st.dir && st.dirty ? ' The opened folder is unchanged until you press Save.' : ''}`);
+}
+
+function svgToPng(svg, w, hgt) {
+  return new Promise((resolve, reject) => {
+    const img = new Image(); const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+    img.onload = () => { const c = h('canvas', { width: w, height: hgt }); c.getContext('2d').drawImage(img, 0, 0, w, hgt); URL.revokeObjectURL(url); c.toBlob((b) => (b ? resolve(b) : reject(new Error('empty image'))), 'image/png'); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('the browser could not draw the preview')); };
+    img.src = url;
+  });
+}
+async function exportPng(sheet) {
+  try {
+    const v = variant();
+    const svg = sheet ? C.renderSheet(st.doc, st.assets, { tint: st.tint, effects: st.effects }) : C.render(st.doc, st.assets, { platform: st.platform, appearance: v.appearance, mono: v.mono, tint: st.tint, effects: st.effects, size: 1024, id: 'x' });
+    const [, w, hh] = /width="(\d+)" height="(\d+)"/.exec(svg).map(Number);
+    download(await svgToPng(svg, w, hh), sheet ? `${st.name}-variants.png` : `${st.name}-${st.platform}-${v.key}.png`);
+    toast('Exported a preview PNG. It approximates the system rendering; Xcode produces the real icon.');
+  } catch (e) { toast('Export failed: ' + e.message); }
+}
+
+// ---------------------------------------------------------------- stage interaction
+
+let drag = null;
+stage.addEventListener('pointerdown', (e) => {
+  if (st.sel.type === 'icon' || e.button !== 0) return;
+  const svg = $('preview').firstElementChild; if (!svg) return;
+  const obj = selObject(); const pos = get(obj, selLevel(), 'position');
+  const S = st.platform === 'watchOS' ? C.CANVAS.circle : C.CANVAS.square;
+  drag = { x: e.clientX, y: e.clientY, k: S / svg.getBoundingClientRect().width, pos, obj, moved: false };
+  stage.setPointerCapture(e.pointerId); stage.classList.add('grabbing');
+});
+stage.addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  const dx = (e.clientX - drag.x) * drag.k; const dy = (e.clientY - drag.y) * drag.k;
+  if (!drag.moved && Math.hypot(dx, dy) < 2) return;
+  const t = drag.pos['translation-in-points'];
+  const snap = (v) => (Math.abs(v) < 6 ? 0 : Math.round(v)); // settle on the centre line
+  put(drag.obj, 'position', { 'scale': drag.pos.scale, 'translation-in-points': [snap(t[0] + dx), snap(t[1] + dy)] }, drag.moved ? 'drag' : undefined);
+  st.lastEdit = 'drag'; drag.moved = true; drawPreview();
+});
+const endDrag = () => { if (!drag) return; const moved = drag.moved; drag = null; stage.classList.remove('grabbing'); st.lastEdit = ''; if (moved) { drawInspector(); } };
+stage.addEventListener('pointerup', endDrag); stage.addEventListener('pointercancel', endDrag);
+stage.addEventListener('keydown', (e) => {
+  const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (!d || st.sel.type === 'icon') return;
+  e.preventDefault();
+  const obj = selObject(); const pos = get(obj, selLevel(), 'position'); const t = pos['translation-in-points']; const k = e.shiftKey ? 10 : 1;
+  put(obj, 'position', { 'scale': pos.scale, 'translation-in-points': [t[0] + d[0] * k, t[1] + d[1] * k] }, 'nudge');
+  drawInspector(); drawPreview();
+});
+
+// ---------------------------------------------------------------- wiring
+
+$('docName').addEventListener('change', (e) => { const n = e.target.value.trim().replace(/\.icon$/i, '').replace(/[\\/:*?"<>|]/g, ''); if (n && n !== st.name) { st.name = n; st.dir = null; st.dirty = true; toast('Renamed. The next save writes a new ' + n + '.icon folder.'); } renderAll(); });
+$('new').onclick = () => { if (st.dirty && !confirm('Discard unsaved changes?')) return; Object.assign(st, { name: 'AppIcon', doc: C.newDocument(), assets: {}, dir: null, unsavedAssets: new Set(), sel: { type: 'icon' }, undo: [], redo: [], dirty: false, lint: [], others: [] }); renderAll(); toast('New icon. Add artwork layers, back to front.'); };
+$('open').onclick = openBundle;
+$('save').onclick = save; $('saveZip').onclick = saveZip;
+$('exportPng').onclick = () => exportPng(false); $('exportSheet').onclick = () => exportPng(true);
+$('undo').onclick = () => step(st.undo, st.redo); $('redo').onclick = () => step(st.redo, st.undo);
+$('addGroup').onclick = () => { edit(() => st.doc.groups.unshift(C.newGroup(`Group ${st.doc.groups.length + 1}`))); st.sel = { type: 'group', g: 0 }; renderAll(); };
+$('addLayer').onclick = () => $('pickArt').click();
+$('fx').onclick = (e) => { st.effects = !st.effects; e.currentTarget.setAttribute('aria-pressed', String(st.effects)); drawPreview(); };
+$('grid').onclick = (e) => { st.grid = !st.grid; e.currentTarget.setAttribute('aria-pressed', String(st.grid)); drawPreview(); };
+$('tint').oninput = (e) => { st.tint = e.target.value; drawPreview(); };
+for (const [key, label, bg] of BACKDROPS) $('backdrops').append(h('button', { class: 'swatch', title: label, 'aria-label': label + ' backdrop', 'aria-pressed': String(key === st.backdrop), style: `background:${bg}`, onclick: (e) => { st.backdrop = key; for (const b of $('backdrops').children) b.setAttribute('aria-pressed', String(b === e.currentTarget)); $('stage').className = `stage bd-${key}`; updateHint(); drawPreview(); } }));
+document.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey)) { if (e.key === 'Delete' && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) remove(); return; }
+  const k = e.key.toLowerCase();
+  if (k === 's') { e.preventDefault(); save(); } else if (k === 'o') { e.preventDefault(); openBundle(); }
+  else if (k === 'z' && !e.shiftKey && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); step(st.undo, st.redo); }
+  else if ((k === 'y' || (k === 'z' && e.shiftKey)) && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); step(st.redo, st.undo); }
+});
+window.addEventListener('beforeunload', (e) => { if (st.dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+// start with the bundled sample so there is something to look at
+(function start() {
+  const s = window.GLAZE_SAMPLE;
+  if (!s) { renderAll(); return; }
+  const files = [{ path: 'icon.json', bytes: new TextEncoder().encode(s.json) }, ...Object.entries(s.assets).map(([n, href]) => ({ path: 'Assets/' + n, bytes: unb64(href) }))];
+  loadBundle(s.name + '.icon', files, null);
+  toast('This is the sample icon. Open your own .icon folder, or press New and add artwork.', 6500);
+})();
+
+// test hook: lets automated checks load a bundle and read state without the file pickers
+window.__glaze = { st, loadBundle, exportPng, svgToPng, bundleFiles, zip, renderAll, writeTo, readDirHandle };
+</script>
+</body>
+</html>
